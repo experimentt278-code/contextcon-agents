@@ -1,23 +1,27 @@
-"""Both architectures must reach the same verdict. This proves it on live data.
+"""Both architectures must reach the same verdict, and the cache must stay fresh.
 
-Baseline verdict: the values in the shared transcript, which is what a
-context-passing agent would read.
-Meko verdict: what the judge returns after retrieving only matching memories.
+Order per listing, which is how the pipeline runs:
+  1. verifier refreshes the stored record against the live source
+  2. judge answers from what it retrieves
+  3. compare with the values a transcript-passing agent would have read
 """
 from __future__ import annotations
 
-from agents import Finder, Judge
+from agents import Finder, Judge, Verifier
 from meko_client import MekoMCP
 
 
 def main() -> None:
     meko = MekoMCP()
     meko.initialize()
-    finder, judge = Finder("finder", meko), Judge("judge", meko)
+    finder, judge, verifier = Finder("finder", meko), Judge("judge", meko), Verifier("verifier", meko)
     listings = finder.fetch()
 
     agree = 0
+    refreshed = 0
     for item in listings:
+        r = verifier.refresh(item)
+        refreshed += bool(r.get("refreshed"))
         baseline = {
             "reward": item["reward"],
             "deadline": item["deadline"],
@@ -29,7 +33,7 @@ def main() -> None:
         agree += same
         if not same:
             print("DIFF", item["slug"][:45], "| baseline", baseline, "| meko", meko_view)
-    print(f"{agree}/{len(listings)} identical verdicts")
+    print(f"{agree}/{len(listings)} identical verdicts, {refreshed} stale records refreshed first")
 
 
 if __name__ == "__main__":
