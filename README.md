@@ -67,20 +67,27 @@ finder: wrote 6 listings to shared memory
 
 ## Measured
 
-`measure_tokens.py` runs the same six live listings through both architectures and counts the prompt tokens each one would send, with tiktoken's `cl100k_base` as a documented proxy for any BPE tokenizer.
+`measure_tokens.py` runs live listings from two real sources (Superteam Earn and Devpost) through both architectures and counts the prompt tokens each one would send, with tiktoken's `cl100k_base` as a documented proxy for any BPE tokenizer.
 
-| | baseline: one growing transcript | Meko retrieval |
-| --- | --- | --- |
-| steps | 18 | 18 |
-| total prompt tokens | 6,980 | 2,659 |
-| mean per step | 388 | 148 |
-| reduction | | **61.9%** |
+| listings | baseline: growing transcript | Meko retrieval | reduction | baseline mean/step | Meko mean/step |
+| --- | --- | --- | --- | --- | --- |
+| 10 | 15,351 | 5,534 | 64.0% | 512 | 185 |
+| 20 | 50,676 | 9,886 | 80.5% | 845 | 165 |
+| 33 | 123,413 | 16,344 | 86.8% | 1,247 | 165 |
 
-The shape matters more than the number. The transcript path hands every agent everything every time, so its cost grows with the square of the listing count. Retrieval stays flat: each agent pulls three memories whatever the datapack holds. Both runs recorded their totals as Meko traces through `track_token_usage`.
+That is the whole argument in one table. The transcript path hands every agent everything every time, so its per-step cost climbs with every listing added. Retrieval does not: it sits at roughly 165 tokens per step whether the datapack holds ten listings or thirty-three. The gap widens because the baseline is quadratic and retrieval is flat, and the numbers are measured, not modelled. Every run records its totals as Meko traces through `track_token_usage`.
 
-`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving: it runs the same six listings and compares the Meko verdict against the one a transcript-reading agent would reach. **6 of 6 identical.**
+`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving. On the same 33 listings, **29 of 33 verdicts are identical** between the Meko path and the transcript path, and the four that differ are more interesting than the agreement:
 
-That check found a real bug first. The judge was matching its own earlier decision records, which also contain the slug, instead of the finder's listing record, so one listing came back empty. The matcher now requires the `Listing:` record, and retrieval falls back to a memory-only search when the first ranked pass misses. That is the honest version of the story: shared memory is not free, it needs a retrieval rule that knows what it is looking for.
+- Three differ only in a count: the memory says 630 submissions where the live API now says 632, 4,339 where it says 4,340, 943 where it says 944. That is not a retrieval failure, it is a cache being older than the source. Shared memory buys cheap reads by holding a snapshot, and something has to check the snapshot. That is exactly the verifier agent's job, and seeing it fail honestly on three listings is better evidence than a clean sweep would be.
+- One listing, `hackstead`, has no memory record at all: the finder's idempotency check skipped it, so the judge had nothing to find. That is a bug in the dedupe rule, open and listed below.
+
+Earlier, a stricter version of the same check found a different real bug: the judge was matching its own decision records, which also contain the slug, instead of the finder's listing record. The matcher now requires the `Listing:` record, and retrieval falls back to a memory-only search when the first ranked pass misses.
+
+## Known issues
+
+- The finder's idempotency check matches a slug as a substring anywhere in a retrieved memory. That is how `hackstead` never got written. It should match on the record's own `slug` field, not on text.
+- Staleness has no policy yet: a memory keeps the count it was written with. The verifier should re-read the source and update the memory rather than just noting the difference.
 
 ## Status
 
