@@ -1,6 +1,6 @@
 """Both architectures must reach the same verdict. This proves it on live data.
 
-Baseline verdict: parsed from the shared transcript, which is what a
+Baseline verdict: the values in the shared transcript, which is what a
 context-passing agent would read.
 Meko verdict: what the judge returns after retrieving only matching memories.
 """
@@ -15,20 +15,20 @@ def main() -> None:
     meko.initialize()
     finder, judge = Finder("finder", meko), Judge("judge", meko)
     listings = finder.fetch()
-    finder.record(listings)
 
     agree = 0
     for item in listings:
         baseline = {
-            "reward": f"{item['rewardAmount']} {item['token']}",
-            "deadline": item["deadline"][:10],
-            "submissions": str(item["_count"]["Submission"]),
+            "reward": item["reward"],
+            "deadline": item["deadline"],
+            "field": str(item["field_count"]),
         }
         verdict = judge.assess(item["slug"])
         meko_view = {k: str(verdict.get(k, "")) for k in baseline}
         same = baseline == meko_view
         agree += same
-        print(("OK  " if same else "DIFF"), item["slug"][:50], baseline if not same else "", meko_view if not same else "")
+        if not same:
+            print("DIFF", item["slug"][:45], "| baseline", baseline, "| meko", meko_view)
     print(f"{agree}/{len(listings)} identical verdicts")
 
 
