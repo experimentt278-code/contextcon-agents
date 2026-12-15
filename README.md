@@ -77,17 +77,21 @@ finder: wrote 6 listings to shared memory
 
 That is the whole argument in one table. The transcript path hands every agent everything every time, so its per-step cost climbs with every listing added. Retrieval does not: it sits at roughly 165 tokens per step whether the datapack holds ten listings or thirty-three. The gap widens because the baseline is quadratic and retrieval is flat, and the numbers are measured, not modelled. Every run records its totals as Meko traces through `track_token_usage`.
 
-`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving. On the same 33 listings, **29 of 33 verdicts are identical** between the Meko path and the transcript path, and the four that differ are more interesting than the agreement:
+`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving. It runs the same 33 listings in pipeline order: the verifier refreshes any record that drifted from the live source, then the judge answers from what it retrieves, then both are compared with the values a transcript-passing agent would have read.
 
-- Three differ only in a count: the memory says 630 submissions where the live API now says 632, 4,339 where it says 4,340, 943 where it says 944. That is not a retrieval failure, it is a cache being older than the source. Shared memory buys cheap reads by holding a snapshot, and something has to check the snapshot. That is exactly the verifier agent's job, and seeing it fail honestly on three listings is better evidence than a clean sweep would be.
-- One listing, `hackstead`, has no memory record at all: the finder's idempotency check skipped it, so the judge had nothing to find. That is a bug in the dedupe rule, open and listed below.
+**32 of 33 identical.** The one difference is `hackstead`, which the judge cannot reach at all: ranked retrieval over a datapack this size does not surface that record within the limit the judge searches. It is a retrieval limit, not a wrong answer, and the fix is a deterministic lookup rather than a wider semantic search.
 
-Earlier, a stricter version of the same check found a different real bug: the judge was matching its own decision records, which also contain the slug, instead of the finder's listing record. The matcher now requires the `Listing:` record, and retrieval falls back to a memory-only search when the first ranked pass misses.
+Earlier versions of this check found two real bugs, both now fixed and both worth more than a clean sweep would have been:
+
+- The judge was matching its own decision records, which also contain the slug, instead of the finder's listing record. The matcher now requires the `Listing:` record and a memory-only fallback when the first ranked pass misses.
+- The finder's idempotency check matched a slug as a substring anywhere in a retrieved memory, which is how `hackstead` was skipped in the first place. It now requires the record to end with its own `slug <slug>` tail. On a clean datapack that writes exactly 33 records and a second pass skips 30 of 33; the remaining three are the same ranked-retrieval limit.
+
+Staleness has a policy now, not just a note: `Verifier.refresh()` compares a stored count against the live source and rewrites the record when they disagree, leaving a correction memory behind. Run against a freshly written datapack it refreshes zero records, which is the correct result and the one the previous version could not produce.
 
 ## Known issues
 
-- The finder's idempotency check matches a slug as a substring anywhere in a retrieved memory. That is how `hackstead` never got written. It should match on the record's own `slug` field, not on text.
-- Staleness has no policy yet: a memory keeps the count it was written with. The verifier should re-read the source and update the memory rather than just noting the difference.
+- Ranked retrieval is not a key lookup. Three of 33 records are not found on a second dedupe pass, and one listing is unreachable for the judge. The right fix is a deterministic key (paged `memory_get_all`, or a listing id stored where search can filter on it), not a bigger limit.
+- Duplicates created during development were cleaned by deleting the finder's memories and rewriting them; `memory_delete_all` scoped by `agent_id` made that a one-line operation, which is worth knowing before a demo.
 
 ## Status
 
