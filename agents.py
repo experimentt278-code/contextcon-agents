@@ -40,11 +40,16 @@ class Agent:
         )
         return res["results"][0]["id"]
 
-    def recall(self, query: str, limit: int = 5) -> list[dict[str, Any]]:
-        res = self.meko.call(
-            "context_search",
-            {"query": query, "conversation_id": self.conversation_id, "agent_id": self.name, "limit": limit},
-        )
+    def recall(self, query: str, limit: int = 5, force_source: str | None = None) -> list[dict[str, Any]]:
+        args: dict[str, Any] = {
+            "query": query,
+            "conversation_id": self.conversation_id,
+            "agent_id": self.name,
+            "limit": limit,
+        }
+        if force_source:
+            args["force_source"] = force_source
+        res = self.meko.call("context_search", args)
         out: list[dict[str, Any]] = []
         results = res.get("results", {}) or {}
         for source in ("memory", "knowledge_base", "conversation"):
@@ -76,6 +81,9 @@ class Finder(Agent):
     def record(self, listings: list[dict[str, Any]]) -> list[str]:
         ids = []
         for item in listings:
+            if any(item["slug"] in (h.get("memory") or h.get("text") or "") for h in self.recall(item["slug"], limit=5)):
+                ids.append("existing")
+                continue
             text = (
                 f"Listing: {item['title']} | sponsor {item['sponsor']['name']} | "
                 f"reward {item['rewardAmount']} {item['token']} | deadline {item['deadline'][:10]} | "
@@ -95,7 +103,16 @@ class Judge(Agent):
 
     def assess(self, slug: str) -> dict[str, Any]:
         hits = self.recall(f"{slug} prize deadline eligibility submissions", limit=6)
-        listing = next((h for h in hits if slug in (h.get("memory") or h.get("text") or "")), None)
+        # match the listing record, not one of this agent's own decision records
+        def _is_listing(h: dict[str, Any]) -> bool:
+            text = h.get("memory") or h.get("text") or ""
+            return text.startswith("Listing:") and slug in text
+
+        listing = next((h for h in hits if _is_listing(h)), None)
+        if listing is None:
+            # retrieval is ranked, not exact: widen the net to memory only
+            hits = self.recall(slug, limit=25, force_source="memory")
+            listing = next((h for h in hits if _is_listing(h)), None)
         verdict: dict[str, Any] = {"slug": slug, "found": bool(listing), "hits": len(hits)}
         if listing:
             text = listing.get("memory") or listing.get("text") or ""
