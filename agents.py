@@ -59,6 +59,7 @@ class Agent:
 
 
 SUPERTEAM_API = "https://earn.superteam.fun/api/listings/?isWinnersAnnounced=false&take=50&type=bounty"
+DEVPOST_API = "https://devpost.com/api/hackathons?status%5B%5D=open&limit=40&page={page}"
 
 
 class _Redirect308(urllib.request.HTTPRedirectHandler):
@@ -71,25 +72,69 @@ class _Redirect308(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, 307 if code == 308 else code, msg, headers, newurl)
 
 
+def _get_json(url: str) -> Any:
+    req = urllib.request.Request(url, headers={"User-Agent": "contextcon-agents/0.1"})
+    opener = urllib.request.build_opener(_Redirect308)
+    with opener.open(req, timeout=30) as resp:
+        return json.loads(resp.read())
+
+
+def _strip_html(value: str) -> str:
+    import re
+
+    return re.sub(r"<[^>]+>", "", value or "").strip()
+
+
 class Finder(Agent):
+    """Two real sources, normalised into one record shape.
+
+    The field names stay honest: Devpost publishes registrations, Superteam
+    publishes submissions, and the record says which it is.
+    """
+
     def fetch(self) -> list[dict[str, Any]]:
-        req = urllib.request.Request(SUPERTEAM_API, headers={"User-Agent": "contextcon-agents/0.1"})
-        opener = urllib.request.build_opener(_Redirect308)
-        with opener.open(req, timeout=30) as resp:
-            return json.loads(resp.read())
+        out: list[dict[str, Any]] = []
+        for item in _get_json(SUPERTEAM_API):
+            out.append({
+                "source": "superteam",
+                "slug": item["slug"],
+                "title": item["title"],
+                "sponsor": item["sponsor"]["name"],
+                "reward": f"{item['rewardAmount']} {item['token']}",
+                "deadline": item["deadline"][:10],
+                "field_label": "submissions",
+                "field_count": item["_count"]["Submission"],
+            })
+        for page in (1, 2, 3):
+            for h in _get_json(DEVPOST_API.format(page=page)).get("hackathons", []):
+                out.append({
+                    "source": "devpost",
+                    "slug": h["url"].rstrip("/").split("//")[-1].split(".")[0],
+                    "title": h["title"],
+                    "sponsor": h.get("organization_name") or "Devpost",
+                    "reward": _strip_html(h.get("prize_amount", "")),
+                    "deadline": h.get("time_left_to_submission", ""),
+                    "field_label": "registrations",
+                    "field_count": h.get("registrations_count", 0),
+                })
+        return out
+
+    @staticmethod
+    def listing_text(item: dict[str, Any]) -> str:
+        return (
+            f"Listing: {item['title']} | source {item['source']} | sponsor {item['sponsor']} | "
+            f"reward {item['reward']} | deadline {item['deadline']} | "
+            f"{item['field_label']} {item['field_count']} | slug {item['slug']}"
+        )
 
     def record(self, listings: list[dict[str, Any]]) -> list[str]:
         ids = []
         for item in listings:
+            text = self.listing_text(item)
             if any(item["slug"] in (h.get("memory") or h.get("text") or "") for h in self.recall(item["slug"], limit=5)):
                 ids.append("existing")
                 continue
-            text = (
-                f"Listing: {item['title']} | sponsor {item['sponsor']['name']} | "
-                f"reward {item['rewardAmount']} {item['token']} | deadline {item['deadline'][:10]} | "
-                f"submissions {item['_count']['Submission']} | slug {item['slug']}"
-            )
-            ids.append(self.remember(text, {"slug": item["slug"]}))
+            ids.append(self.remember(text, {"slug": item["slug"], "source": item["source"]}))
         return ids
 
 
@@ -116,7 +161,8 @@ class Judge(Agent):
         verdict: dict[str, Any] = {"slug": slug, "found": bool(listing), "hits": len(hits)}
         if listing:
             text = listing.get("memory") or listing.get("text") or ""
-            for key, marker in (("reward", "reward "), ("deadline", "deadline "), ("submissions", "submissions ")):
+            for key, marker in (("reward", "reward "), ("deadline", "deadline "),
+                                ("field", "submissions "), ("field", "registrations ")):
                 if marker in text:
                     verdict[key] = text.split(marker)[1].split(" |")[0]
         self.remember(
