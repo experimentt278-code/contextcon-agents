@@ -65,6 +65,23 @@ finder: wrote 6 listings to shared memory
 - `agents.py` - the three agents and the listing source
 - `run_demo.py` - one run, printed
 
+## Measured
+
+`measure_tokens.py` runs the same six live listings through both architectures and counts the prompt tokens each one would send, with tiktoken's `cl100k_base` as a documented proxy for any BPE tokenizer.
+
+| | baseline: one growing transcript | Meko retrieval |
+| --- | --- | --- |
+| steps | 18 | 18 |
+| total prompt tokens | 6,980 | 2,659 |
+| mean per step | 388 | 148 |
+| reduction | | **61.9%** |
+
+The shape matters more than the number. The transcript path hands every agent everything every time, so its cost grows with the square of the listing count. Retrieval stays flat: each agent pulls three memories whatever the datapack holds. Both runs recorded their totals as Meko traces through `track_token_usage`.
+
+`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving: it runs the same six listings and compares the Meko verdict against the one a transcript-reading agent would reach. **6 of 6 identical.**
+
+That check found a real bug first. The judge was matching its own earlier decision records, which also contain the slug, instead of the finder's listing record, so one listing came back empty. The matcher now requires the `Listing:` record, and retrieval falls back to a memory-only search when the first ranked pass misses. That is the honest version of the story: shared memory is not free, it needs a retrieval rule that knows what it is looking for.
+
 ## Status
 
-Working against the live Meko MCP server (3.2.4) and the live Superteam Earn API. Next: measure the token cost of the shared-memory path against a baseline that passes the full history between agents, and record both as Meko traces.
+Working against the live Meko MCP server (3.2.4) and the live Superteam Earn API. Measured above. Next: the demo video under five minutes, and a wider listing set so the cost curve is shown rather than described.
