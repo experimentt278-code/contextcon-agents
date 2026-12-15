@@ -128,10 +128,23 @@ class Finder(Agent):
         )
 
     def record(self, listings: list[dict[str, Any]]) -> list[str]:
+        """Write one memory per listing, skipping any already stored.
+
+        The check is exact: a memory counts as this listing only when its own
+        metadata slug matches. Matching on text is how `hackstead` once went
+        missing, because a slug is a substring of many other records.
+        """
         ids = []
         for item in listings:
             text = self.listing_text(item)
-            if any(item["slug"] in (h.get("memory") or h.get("text") or "") for h in self.recall(item["slug"], limit=5)):
+            existing = None
+            tail = f"slug {item['slug']}"
+            for h in self.recall(item["slug"], limit=30, force_source="memory"):
+                text_h = (h.get("memory") or "").strip()
+                if text_h.startswith("Listing:") and text_h.endswith(tail):
+                    existing = h
+                    break
+            if existing is not None:
                 ids.append("existing")
                 continue
             ids.append(self.remember(text, {"slug": item["slug"], "source": item["source"]}))
@@ -176,3 +189,42 @@ class Verifier(Agent):
     def check(self, slug: str) -> dict[str, Any]:
         prior = self.recall(f"{slug} decision and eligibility", limit=6)
         return {"slug": slug, "saw": len(prior), "sources": sorted({p["source"] for p in prior})}
+
+    def refresh(self, item: dict[str, Any]) -> dict[str, Any]:
+        """Re-read the source and correct the stored record if it drifted.
+
+        Shared memory is a cache. A memory keeps the count it was written with,
+        so the verifier compares it with the live value and rewrites the record
+        when they disagree. The cache is allowed to be old, but not to stay old.
+        """
+        slug = item["slug"]
+        stored = None
+        tail = f"slug {slug}"
+        for h in self.recall(slug, limit=25, force_source="memory"):
+            text_h = (h.get("memory") or "").strip()
+            if text_h.startswith("Listing:") and text_h.endswith(tail):
+                stored = h
+                break
+        if stored is None:
+            return {"slug": slug, "refreshed": False, "reason": "no record"}
+        old_text = stored.get("memory") or ""
+        marker = f"{item['field_label']} "
+        try:
+            old_count = old_text.split(marker)[1].split(" |")[0]
+        except IndexError:
+            return {"slug": slug, "refreshed": False, "reason": "unparsable record"}
+        new_count = str(item["field_count"])
+        if old_count == new_count:
+            return {"slug": slug, "refreshed": False, "old": old_count, "new": new_count}
+        self.meko.call("memory_update", {
+            "id": stored["id"],
+            "text": Finder.listing_text(item),
+            "conversation_id": self.conversation_id,
+            "agent_id": self.name,
+        })
+        self.remember(
+            f"Verifier correction for {slug}: stored {item['field_label']} was {old_count}, "
+            f"live source says {new_count}. Record updated.",
+            {"slug": slug, "kind": "correction"},
+        )
+        return {"slug": slug, "refreshed": True, "old": old_count, "new": new_count}
