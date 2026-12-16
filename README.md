@@ -22,7 +22,7 @@ The point is the second column. `judge` never sees the finder's transcript, prom
 
 ## Demo
 
-[Watch the demo](https://experimentt278-code.github.io/contextcon-agents/demo.html) - 18 seconds, plays in the browser, one live run: the connection, the three agents, the judge reading another agent's memory, and the measured numbers. The file itself is `contextcon-demo.mp4` in this repo, and `render_demo.py` generates it from the run's own output. Nothing in it is staged.
+[Watch the demo](https://experimentt278-code.github.io/contextcon-agents/demo.html) - 21 seconds, plays in the browser, one live run: the connection, the three agents, the judge reading another agent's memory, and the measured numbers. The file itself is `contextcon-demo.mp4` in this repo, and `render_demo.py` generates it from the run's own output. Nothing in it is staged.
 
 ## Run it
 
