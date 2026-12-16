@@ -2,6 +2,10 @@
 
 ContextCon entry. A working multi-agent system where the agents do not pass context to each other: they write to, and read from, one Meko datapack.
 
+## The story
+
+The submission writeup, including what the traces showed and what the checks caught: [WRITEUP.md](WRITEUP.md).
+
 ## What it does
 
 The job is the one this repo's author actually runs every hour: reading competition listings and deciding which are worth entering. That decision is normally re-derived from scratch, because each screening run forgets what the last one learned.
