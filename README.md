@@ -74,6 +74,8 @@ finder: wrote 6 listings to shared memory
 - `run_demo.py` - one run, printed
 - `demo.py` - the run shown in the video
 - `render_demo.py` - turns a captured run into the mp4, frames generated with PIL and encoded with ffmpeg
+- `llm.py` - one model call, standard library only, returns the provider's own token counts
+- `llm_judge.py` - the same question through both architectures with a real model, billed tokens recorded as Meko traces
 
 ## Measured
 
