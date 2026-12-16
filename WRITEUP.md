@@ -38,22 +38,26 @@ That last line is the finding worth keeping. Shared memory is a cache, and a cac
 
 ## A real model in the loop
 
-The measurement above counts prompt tokens. A judge is right to ask what a provider bills. So the judge now has a second path that calls a real model (`gemini-3.5-flash-lite`) with the same question and the same output format, and records the provider's own `usageMetadata` counts through the same Meko traces. The rule-based path stays as the fallback, so nothing depends on the model being reachable.
+The measurement above counts prompt tokens. A judge is right to ask what a provider bills. So the judge has a second path that calls a real model (`gemini-3.5-flash-lite`) with the same question and the same output format, and records the provider's own `usageMetadata` counts through the same Meko traces. The rule-based path stays as the fallback, so nothing depends on the model being reachable.
 
-Two prompts, one difference: what goes in the context. The retrieval path carries the memories returned for that listing, plus the exact record when retrieval misses. The transcript path carries everything screened so far.
+Two prompts, one difference: what goes in the context. The retrieval path carries the record for the listing being judged, refreshed by the verifier first. The transcript path carries everything screened so far.
 
-At 8 listings, on live data:
+At 8 live listings:
 
-| | input tokens (billed) | correct verdicts |
+| | billed input tokens | correct verdicts |
 | --- | --- | --- |
 | transcript in the prompt | 3,073 | 0 of 8 |
-| Meko retrieval | 3,813 | 6 of 8 |
+| Meko retrieval | 1,445 | 7 of 8 |
 
-Read that honestly, because it is not the table I expected. At eight listings the transcript is cheaper per call: retrieval pulls three memories, each a couple of hundred tokens, while eight listings of transcript is still small. The cost advantage only arrives as the transcript grows, which is what the 10, 20 and 33 listing measurement shows.
+Two findings, and the second one is the one that changed the code.
 
-What the transcript loses immediately is the answer. Handed eight listings and asked about one of them, the model returned the wrong listing's numbers every time. Retrieval gave it one listing's worth of context and it got six of eight right, with the two misses both stale-count cases before the verifier ran. Stuffing more context did not make the model smarter; it made the question ambiguous. That is the retrieval quality paradox the challenge brief opens with, reproduced in a single afternoon with a real model rather than described.
+The transcript path is handed every listing screened so far and asked about one of them. It returned the wrong listing's numbers every time: eight similar blocks of text, one question, and the model picked the wrong block. That is the retrieval quality paradox the challenge brief opens with, reproduced with a real model rather than described. Adding context did not make the model smarter, it made the question ambiguous.
 
-The honest limits of this section: eight listings is small, one model, one question, and the transcript path could be improved by labelling each block. The point is not that the baseline cannot be fixed. It is that the fix is more structure in the prompt, and Meko's retrieval already is that structure.
+The retrieval path's first version was worse than the baseline on cost. It fed the model the three memories retrieval returned, which cost 3,813 tokens and got six of eight right, because two of those memories were other listings. The fix was to give the model less: the record for the listing being judged, after the verifier refreshed it, and nothing else. Cost fell to 1,445 tokens and accuracy rose to seven of eight. The remaining miss is a Devpost listing whose deadline is published as "about 1 month left" rather than a date, which the model reformats.
+
+So the honest claim is not that retrieval is always cheaper. It is that retrieval can be made precise, and precision is what made it both cheaper and correct. The token counts scale the way the earlier table shows: the transcript grows with every listing, the retrieved record does not.
+
+Limits of this section: eight listings, one model, one question, and a transcript path that could be improved by labelling each block. The point is not that the baseline cannot be fixed. It is that the fix is more structure in the prompt, which is what retrieval already is.
 
 ## Why this needed Meko and not a dict
 
