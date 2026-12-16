@@ -24,6 +24,7 @@ class Agent:
     meko: MekoMCP
     conversation_id: str = field(init=False, default="")
     _index: dict[str, dict[str, Any]] | None = field(init=False, default=None, repr=False)
+    _datapack_id: str = field(init=False, default="", repr=False)
 
     def __post_init__(self) -> None:
         conv = self.meko.call("conversation_create", {"agent_id": self.name, "title": f"{self.name} run"})
@@ -186,6 +187,30 @@ class Judge(Agent):
         "what signing up demands: email only, or an ID, a phone, a card",
     )
 
+    def datapack_id(self) -> str:
+        if self._datapack_id:
+            return self._datapack_id
+        res = self.meko.call("datapack_list", {"conversation_id": self.conversation_id}) or []
+        rows = res if isinstance(res, list) else (res.get("datapacks") or res.get("results") or [])
+        self._datapack_id = (rows[0].get("id") if rows else "") or ""
+        return self._datapack_id
+
+    def rules(self, query: str, limit: int = 2) -> list[str]:
+        """Ask the datapack's knowledge base what our own screening rules say.
+
+        The knowledge base holds rules.md: the four questions and the lessons
+        that came from losing. It is knowledge, not memory, so it is written
+        once and read by every agent.
+        """
+        res = self.meko.call("knowledgebase_search", {
+            "query": query,
+            "conversation_id": self.conversation_id,
+            "agent_id": self.name,
+            "limit": limit,
+            "datapack_id": self.datapack_id(),
+        }) or {}
+        return [r.get("chunk_text", "")[:400] for r in (res.get("results") or [])]
+
     def assess(self, slug: str) -> dict[str, Any]:
         hits = self.recall(f"{slug} prize deadline eligibility submissions", limit=6)
         # match the listing record, not one of this agent's own decision records
@@ -206,8 +231,11 @@ class Judge(Agent):
                                 ("field", "submissions "), ("field", "registrations ")):
                 if marker in text:
                     verdict[key] = text.split(marker)[1].split(" |")[0]
+        rule = self.rules(f"{slug} eligibility and prize rules", limit=1)
+        verdict["rule"] = rule[0].split("\n")[-1][:160] if rule else "no rule matched"
         self.remember(
-            "Judge decision for " + slug + ": " + json.dumps(verdict) + " | questions asked: " + "; ".join(self.FOUR_QUESTIONS),
+            "Judge decision for " + slug + ": " + json.dumps(verdict)
+            + " | questions asked: " + "; ".join(self.FOUR_QUESTIONS),
             {"slug": slug, "kind": "decision"},
         )
         return verdict
