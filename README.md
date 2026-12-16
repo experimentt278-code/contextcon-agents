@@ -77,22 +77,23 @@ finder: wrote 6 listings to shared memory
 
 That is the whole argument in one table. The transcript path hands every agent everything every time, so its per-step cost climbs with every listing added. Retrieval does not: it sits at roughly 165 tokens per step whether the datapack holds ten listings or thirty-three. The gap widens because the baseline is quadratic and retrieval is flat, and the numbers are measured, not modelled. Every run records its totals as Meko traces through `track_token_usage`.
 
-`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving. It runs the same 33 listings in pipeline order: the verifier refreshes any record that drifted from the live source, then the judge answers from what it retrieves, then both are compared with the values a transcript-passing agent would have read.
+`check_quality.py` is the other half of the claim, because a cheaper answer that is worse is not a saving. It runs the same 33 listings in pipeline order: the verifier refreshes any record that drifted from the live source, the judge answers from what it retrieves, and both are compared with the values a transcript-passing agent would have read.
 
-**32 of 33 identical.** The one difference is `hackstead`, which the judge cannot reach at all: ranked retrieval over a datapack this size does not surface that record within the limit the judge searches. It is a retrieval limit, not a wrong answer, and the fix is a deterministic lookup rather than a wider semantic search.
+**33 of 33 identical, with 5 stale records refreshed on the way through.** The 5 are the interesting part: those records held counts from an earlier run (Transit at 635 when the live API said 639, and four others), and the verifier rewrote them from the live source before the judge read them. The cache is allowed to be old, not to stay old.
 
-Earlier versions of this check found two real bugs, both now fixed and both worth more than a clean sweep would have been:
+Getting there took three fixes, each found by a check rather than by reading the code:
 
-- The judge was matching its own decision records, which also contain the slug, instead of the finder's listing record. The matcher now requires the `Listing:` record and a memory-only fallback when the first ranked pass misses.
-- The finder's idempotency check matched a slug as a substring anywhere in a retrieved memory, which is how `hackstead` was skipped in the first place. It now requires the record to end with its own `slug <slug>` tail. On a clean datapack that writes exactly 33 records and a second pass skips 30 of 33; the remaining three are the same ranked-retrieval limit.
+- The judge matched its own decision records, which also contain the slug, instead of the finder's listing record. It now requires the `Listing:` record.
+- The finder's idempotency check matched a slug as a substring anywhere in a retrieved memory, which is how `hackstead` was skipped. It now uses an exact index (below).
+- Writes and corrections depended on ranked retrieval, which missed records that were definitely present: 3 of 33 on a second pass, and one listing the judge could never reach. `listing_index()` now pages the datapack once, keys every record by its own `slug` tail, and caches it. Writes and refreshes use that; the judge still searches with `context_search` first and falls back to the index, so retrieval is what answers and the index is the guard.
 
-Staleness has a policy now, not just a note: `Verifier.refresh()` compares a stored count against the live source and rewrites the record when they disagree, leaving a correction memory behind. Run against a freshly written datapack it refreshes zero records, which is the correct result and the one the previous version could not produce.
+After the fix: a second record pass writes 0 and skips 33, in about four seconds instead of thirty, and the judge answers all 33 correctly.
 
 ## Known issues
 
-- Ranked retrieval is not a key lookup. Three of 33 records are not found on a second dedupe pass, and one listing is unreachable for the judge. The right fix is a deterministic key (paged `memory_get_all`, or a listing id stored where search can filter on it), not a bigger limit.
-- Duplicates created during development were cleaned by deleting the finder's memories and rewriting them; `memory_delete_all` scoped by `agent_id` made that a one-line operation, which is worth knowing before a demo.
+- The judge starts from ranked retrieval, so a miss costs one extra paged read of the datapack. At 33 listings that is invisible; at a few thousand the index would need to be cached across a run rather than per agent.
+- Nothing here has been run against a real LLM yet. The token numbers are prompt-token counts, not provider billing, and the decisions are rule-based, so the comparison isolates context cost rather than model quality. That is the honest scope of the measurement.
 
 ## Status
 
-Working against the live Meko MCP server (3.2.4) and the live Superteam Earn API. Measured above. Next: the demo video under five minutes, and a wider listing set so the cost curve is shown rather than described.
+Working against the live Meko MCP server (3.2.4), Superteam Earn and Devpost. Measured above. Next: the demo video under five minutes.
