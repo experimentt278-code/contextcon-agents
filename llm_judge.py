@@ -58,7 +58,9 @@ def main(n: int = 12) -> None:
         exact = judge.listing_index().get(item["slug"])
         if exact and not any(t.strip().endswith(f"slug {item['slug']}") for t in texts):
             texts.append(exact["text"])
-        ctx_meko = "\n".join(texts)
+        # what the model reads is the record for this listing, after the verifier
+        # refreshed it. Other listings in the retrieval are not this listing.
+        ctx_meko = "\n".join(t for t in texts if t.strip().endswith(f"slug {item['slug']}"))
         r_meko = ask(prompt_for(item["slug"], ctx_meko), json_out=True)
         meko.call("track_token_usage", {
             "conversation_id": judge.conversation_id,
