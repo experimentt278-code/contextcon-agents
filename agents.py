@@ -23,6 +23,7 @@ class Agent:
     name: str
     meko: MekoMCP
     conversation_id: str = field(init=False, default="")
+    _index: dict[str, dict[str, Any]] | None = field(init=False, default=None, repr=False)
 
     def __post_init__(self) -> None:
         conv = self.meko.call("conversation_create", {"agent_id": self.name, "title": f"{self.name} run"})
@@ -39,6 +40,38 @@ class Agent:
             },
         )
         return res["results"][0]["id"]
+
+    def listing_index(self) -> dict[str, dict[str, Any]]:
+        """Exact index of every listing record in the datapack, keyed by slug.
+
+        Retrieval is ranked, so it can miss a record that is definitely there.
+        Writes and corrections must not depend on that, so they use this instead:
+        one paged read of the datapack, matched on the record's own slug tail.
+        """
+        if self._index is not None:
+            return self._index
+        index: dict[str, dict[str, Any]] = {}
+        page = 1
+        while True:
+            res = self.meko.call("memory_get_all", {
+                "conversation_id": self.conversation_id,
+                "page_size": 100,
+                "page": page,
+            }) or {}
+            for row in res.get("memories", []) or []:
+                text = (row.get("data") or "").strip()
+                if not text.startswith("Listing:"):
+                    continue
+                marker = text.rfind("slug ")
+                if marker == -1:
+                    continue
+                slug = text[marker + 5:].strip()
+                index.setdefault(slug, {"id": row.get("id"), "text": text})
+            if page >= (res.get("total_pages") or 1):
+                break
+            page += 1
+        self._index = index
+        return index
 
     def recall(self, query: str, limit: int = 5, force_source: str | None = None) -> list[dict[str, Any]]:
         args: dict[str, Any] = {
@@ -135,19 +168,13 @@ class Finder(Agent):
         missing, because a slug is a substring of many other records.
         """
         ids = []
+        index = self.listing_index()
         for item in listings:
-            text = self.listing_text(item)
-            existing = None
-            tail = f"slug {item['slug']}"
-            for h in self.recall(item["slug"], limit=30, force_source="memory"):
-                text_h = (h.get("memory") or "").strip()
-                if text_h.startswith("Listing:") and text_h.endswith(tail):
-                    existing = h
-                    break
-            if existing is not None:
+            if item["slug"] in index:
                 ids.append("existing")
                 continue
-            ids.append(self.remember(text, {"slug": item["slug"], "source": item["source"]}))
+            ids.append(self.remember(self.listing_text(item), {"slug": item["slug"], "source": item["source"]}))
+        self._index = None
         return ids
 
 
@@ -168,9 +195,10 @@ class Judge(Agent):
 
         listing = next((h for h in hits if _is_listing(h)), None)
         if listing is None:
-            # retrieval is ranked, not exact: widen the net to memory only
-            hits = self.recall(slug, limit=25, force_source="memory")
-            listing = next((h for h in hits if _is_listing(h)), None)
+            # retrieval is ranked and can miss a record that exists: ask the index
+            row = self.listing_index().get(slug)
+            if row is not None:
+                listing = {"memory": row["text"], "id": row["id"]}
         verdict: dict[str, Any] = {"slug": slug, "found": bool(listing), "hits": len(hits)}
         if listing:
             text = listing.get("memory") or listing.get("text") or ""
@@ -198,13 +226,8 @@ class Verifier(Agent):
         when they disagree. The cache is allowed to be old, but not to stay old.
         """
         slug = item["slug"]
-        stored = None
-        tail = f"slug {slug}"
-        for h in self.recall(slug, limit=25, force_source="memory"):
-            text_h = (h.get("memory") or "").strip()
-            if text_h.startswith("Listing:") and text_h.endswith(tail):
-                stored = h
-                break
+        row = self.listing_index().get(slug)
+        stored = {"id": row["id"], "memory": row["text"]} if row else None
         if stored is None:
             return {"slug": slug, "refreshed": False, "reason": "no record"}
         old_text = stored.get("memory") or ""
@@ -217,11 +240,12 @@ class Verifier(Agent):
         if old_count == new_count:
             return {"slug": slug, "refreshed": False, "old": old_count, "new": new_count}
         self.meko.call("memory_update", {
-            "id": stored["id"],
+            "memory_id": stored["id"],
             "text": Finder.listing_text(item),
             "conversation_id": self.conversation_id,
             "agent_id": self.name,
         })
+        self._index = None
         self.remember(
             f"Verifier correction for {slug}: stored {item['field_label']} was {old_count}, "
             f"live source says {new_count}. Record updated.",
