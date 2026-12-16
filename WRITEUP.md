@@ -59,6 +59,20 @@ So the honest claim is not that retrieval is always cheaper. It is that retrieva
 
 Limits of this section: eight listings, one model, one question, and a transcript path that could be improved by labelling each block. The point is not that the baseline cannot be fixed. It is that the fix is more structure in the prompt, which is what retrieval already is.
 
+## Knowledge, not just memory
+
+Memory records what happened. The rules are different: they are written once, by a person, and every agent should read them rather than relearn them. They live in the datapack's knowledge base as `rules.md`: the four questions, and the lessons that came from losing, like the regional line that never appears in an API response.
+
+The judge now reads them. Asked about the Ukraine listing, its decision record carries the rule it applied, not just the verdict:
+
+```
+{"reward": "800 USDG", "deadline": "2026-12-22", "field": "0",
+ "rule": "A listing can look global and still be regional. Superteam regional
+          listings carry a line the public API never returns..."}
+```
+
+That is the difference between a system that remembers outcomes and one that can explain a decision to somebody who was not there. It is also why the decision traces are worth more than the listings they were derived from.
+
 ## Why this needed Meko and not a dict
 
 A local dictionary would have held the listings. It would not have held the reasoning. The judge's decision records are what make the system improve: a listing that was dropped for a regional restriction is not re-litigated next week, and the reason survives without the transcript that produced it. That is a shared, queryable, traceable memory, which is what the datapack is.
