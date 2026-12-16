@@ -16,6 +16,10 @@ Three agents, each with its own Meko `agent_id`:
 
 The point is the second column. `judge` never sees the finder's transcript, prompt or code path. It runs `context_search` against the shared datapack and gets the finder's memories back, then records its own reasoning as a memory the next agent can read.
 
+## Demo
+
+[demo video, 18 seconds, mp4](https://github.com/experimentt278-code/contextcon-agents/blob/main/contextcon-demo.mp4) - one live run: the connection, the three agents, the judge reading another agent's memory, and the measured numbers. Rendered from the run's own output by `render_demo.py`; nothing in it is staged.
+
 ## Run it
 
 ```bash
@@ -64,6 +68,8 @@ finder: wrote 6 listings to shared memory
 - `meko_client.py` - MCP client over streamable HTTP, JSON-RPC, urllib only
 - `agents.py` - the three agents and the listing source
 - `run_demo.py` - one run, printed
+- `demo.py` - the run shown in the video
+- `render_demo.py` - turns a captured run into the mp4, frames generated with PIL and encoded with ffmpeg
 
 ## Measured
 
