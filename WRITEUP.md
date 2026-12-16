@@ -1,5 +1,7 @@
 # What the traces showed
 
+**Theme: Do More With Fewer Tokens.** The brief asks for a real multi-agent task, a baseline without Meko, the same task with Meko, and numbers showing quality held while cost fell. That is what the measurement section below does, on live listings, with a quality check that refuses to let a cheap wrong answer count as a saving.
+
 This entry comes from a job that runs every hour: reading competition listings and deciding which are worth entering. The decision is always the same four questions. What does the prize actually pay. When does it close. Can one person enter alone. What does signing up demand: an email, or an ID, a phone, a card.
 
 The agent that answers those questions has been running for weeks, and it kept failing in the same quiet way: every run started from nothing, re-read the same listings, and re-learned the same lessons about which platforms pay and which ones hide a regional restriction in a line the API never returns. Nothing carried over. That is not a prompt problem. It is a memory problem, and it is the one Meko exists to solve.
