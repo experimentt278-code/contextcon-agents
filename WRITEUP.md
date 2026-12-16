@@ -36,6 +36,25 @@ Cheap is only half of it. `check_quality.py` compares the Meko path against what
 
 That last line is the finding worth keeping. Shared memory is a cache, and a cache that is never checked turns confident and wrong. Three of the listings held counts from an earlier run: Transit at 635 submissions in memory while the live API said 639. The system did not paper over it. The verifier compared, rewrote the record from the source, and left a correction memory behind, so the judge read a fresh number and the history of why it changed.
 
+## A real model in the loop
+
+The measurement above counts prompt tokens. A judge is right to ask what a provider bills. So the judge now has a second path that calls a real model (`gemini-3.5-flash-lite`) with the same question and the same output format, and records the provider's own `usageMetadata` counts through the same Meko traces. The rule-based path stays as the fallback, so nothing depends on the model being reachable.
+
+Two prompts, one difference: what goes in the context. The retrieval path carries the memories returned for that listing, plus the exact record when retrieval misses. The transcript path carries everything screened so far.
+
+At 8 listings, on live data:
+
+| | input tokens (billed) | correct verdicts |
+| --- | --- | --- |
+| transcript in the prompt | 3,073 | 0 of 8 |
+| Meko retrieval | 3,813 | 6 of 8 |
+
+Read that honestly, because it is not the table I expected. At eight listings the transcript is cheaper per call: retrieval pulls three memories, each a couple of hundred tokens, while eight listings of transcript is still small. The cost advantage only arrives as the transcript grows, which is what the 10, 20 and 33 listing measurement shows.
+
+What the transcript loses immediately is the answer. Handed eight listings and asked about one of them, the model returned the wrong listing's numbers every time. Retrieval gave it one listing's worth of context and it got six of eight right, with the two misses both stale-count cases before the verifier ran. Stuffing more context did not make the model smarter; it made the question ambiguous. That is the retrieval quality paradox the challenge brief opens with, reproduced in a single afternoon with a real model rather than described.
+
+The honest limits of this section: eight listings is small, one model, one question, and the transcript path could be improved by labelling each block. The point is not that the baseline cannot be fixed. It is that the fix is more structure in the prompt, and Meko's retrieval already is that structure.
+
 ## Why this needed Meko and not a dict
 
 A local dictionary would have held the listings. It would not have held the reasoning. The judge's decision records are what make the system improve: a listing that was dropped for a regional restriction is not re-litigated next week, and the reason survives without the transcript that produced it. That is a shared, queryable, traceable memory, which is what the datapack is.
